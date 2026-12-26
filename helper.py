@@ -17,8 +17,10 @@ PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 XDG_CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
 XDG_DATA_HOME = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
 HYPR_BINDINGS_PATH = os.path.join(XDG_CONFIG_HOME, "hypr", "bindings.lua")
-FOLIO_PLUGIN_DEST = os.path.join(XDG_DATA_HOME, "folio", "plugins", "network")
-FOLIO_PLUGIN_SRC = os.path.join(PLUGIN_DIR, "folio-plugin", "network")
+FOLIO_PLUGIN_ID = "share-connect"
+FOLIO_PLUGIN_DEST = os.path.join(XDG_DATA_HOME, "folio", "plugins", FOLIO_PLUGIN_ID)
+FOLIO_PLUGIN_SRC = os.path.join(PLUGIN_DIR, "folio-plugin", FOLIO_PLUGIN_ID)
+FOLIO_OWNER_MARKER = ".share-connect-managed"
 CONFIG_DIR = os.path.join(XDG_CONFIG_HOME, "share-connect")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "servers.json")
 LEGACY_CONFIG_PATHS = (
@@ -1463,6 +1465,27 @@ def _list_smb_keyring_entries():
     return uniq
 
 
+def _is_owned_folio_plugin(dest):
+    """Verify dest is a real directory (not a symlink) explicitly managed by Share Connect."""
+    if not dest or os.path.islink(dest) or not os.path.isdir(dest):
+        return False
+    manifest_path = os.path.join(dest, "manifest.json")
+    marker_path = os.path.join(dest, FOLIO_OWNER_MARKER)
+    if (
+        os.path.islink(manifest_path)
+        or not os.path.isfile(manifest_path)
+        or os.path.islink(marker_path)
+        or not os.path.isfile(marker_path)
+    ):
+        return False
+    try:
+        with open(marker_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return isinstance(data, dict) and data.get("managedBy") == FOLIO_PLUGIN_ID
+    except Exception:
+        return False
+
+
 def cmd_settings_info(req):
     plugin_id = (req.get("pluginId") or "").strip() or _plugin_id_from_manifest()
     cfg = read_config()
@@ -1473,7 +1496,7 @@ def cmd_settings_info(req):
         "shortcut": _find_shortcut_in_bindings(plugin_id),
         "bindingsPath": HYPR_BINDINGS_PATH,
         "folioAvailable": os.path.isfile(os.path.join(FOLIO_PLUGIN_SRC, "manifest.json")),
-        "folioInstalled": os.path.isfile(os.path.join(FOLIO_PLUGIN_DEST, "manifest.json")),
+        "folioInstalled": _is_owned_folio_plugin(FOLIO_PLUGIN_DEST),
         "savedCount": len(cfg.get("shares") or []),
         "recentCount": len(cfg.get("recent_servers") or []),
         "keyringCount": len(keyring_entries),
@@ -1546,10 +1569,22 @@ def cmd_set_shortcut(req):
 
 def cmd_toggle_folio(req):
     enable = bool(req.get("enable"))
+    dest = FOLIO_PLUGIN_DEST
+    dest_exists = os.path.lexists(dest)
+    dest_owned = _is_owned_folio_plugin(dest)
+
     if enable:
         if not os.path.isfile(os.path.join(FOLIO_PLUGIN_SRC, "manifest.json")):
             return {"status": "error", "error": "Bundled Folio companion plugin not found."}
-        parent = os.path.dirname(FOLIO_PLUGIN_DEST)
+
+        # Preserve any existing plugin or custom directory not owned by Share Connect
+        if dest_exists and not dest_owned:
+            return {
+                "status": "error",
+                "error": f"Existing plugin at {dest} is not managed by Share Connect; refusing to overwrite it.",
+            }
+
+        parent = os.path.dirname(dest)
         os.makedirs(parent, exist_ok=True)
         # Ensure Folio's strict non-group-writable permissions on parent directories
         for d in (os.path.dirname(parent), parent):
@@ -1557,20 +1592,67 @@ def cmd_toggle_folio(req):
                 os.chmod(d, 0o755)
             except OSError:
                 pass
-        if os.path.exists(FOLIO_PLUGIN_DEST):
-            shutil.rmtree(FOLIO_PLUGIN_DEST)
-        shutil.copytree(FOLIO_PLUGIN_SRC, FOLIO_PLUGIN_DEST)
-        os.chmod(FOLIO_PLUGIN_DEST, 0o755)
-        for name in os.listdir(FOLIO_PLUGIN_DEST):
-            p = os.path.join(FOLIO_PLUGIN_DEST, name)
-            if name in ("poll", "connect", "open-server"):
-                os.chmod(p, 0o755)
+
+        # Prepare the full replacement in a sibling staging directory before switching into place
+        staging = tempfile.mkdtemp(prefix=".share-connect-stage.", dir=parent)
+        backup = ""
+        try:
+            shutil.copytree(FOLIO_PLUGIN_SRC, staging, dirs_exist_ok=True, symlinks=False)
+            marker_path = os.path.join(staging, FOLIO_OWNER_MARKER)
+            with open(marker_path, "w", encoding="utf-8") as f:
+                json.dump({"managedBy": FOLIO_PLUGIN_ID, "version": 1}, f)
+                f.write("\n")
+
+            os.chmod(staging, 0o755)
+            for name in os.listdir(staging):
+                p = os.path.join(staging, name)
+                if os.path.isdir(p):
+                    os.chmod(p, 0o755)
+                elif name in ("poll", "connect", "open-server"):
+                    os.chmod(p, 0o755)
+                else:
+                    os.chmod(p, 0o644)
+
+            if not _is_owned_folio_plugin(staging):
+                raise RuntimeError("Staged Folio plugin failed verification.")
+
+            if dest_exists:
+                backup = os.path.join(parent, f".share-connect-prev.{os.getpid()}.{int(time.time() * 1000)}")
+                os.rename(dest, backup)
+                try:
+                    os.rename(staging, dest)
+                    staging = ""
+                except Exception:
+                    # Roll back previous installation so destination is never left missing
+                    if os.path.lexists(backup) and not os.path.lexists(dest):
+                        os.rename(backup, dest)
+                        backup = ""
+                    raise
+                shutil.rmtree(backup, ignore_errors=True)
+                backup = ""
             else:
-                os.chmod(p, 0o644)
-        return {"status": "ok", "folioInstalled": True}
+                os.rename(staging, dest)
+                staging = ""
+
+            return {"status": "ok", "folioInstalled": True}
+        except Exception as exc:
+            if staging and os.path.lexists(staging):
+                shutil.rmtree(staging, ignore_errors=True)
+            if backup and os.path.lexists(backup) and not os.path.lexists(dest):
+                try:
+                    os.rename(backup, dest)
+                except OSError:
+                    pass
+            return {"status": "error", "error": f"Could not install Folio plugin: {exc}"}
     else:
-        if os.path.exists(FOLIO_PLUGIN_DEST):
-            shutil.rmtree(FOLIO_PLUGIN_DEST)
+        if not dest_exists:
+            return {"status": "ok", "folioInstalled": False}
+        if not dest_owned:
+            return {
+                "status": "error",
+                "error": f"Existing plugin at {dest} is not managed by Share Connect; refusing to remove it.",
+            }
+        shutil.rmtree(dest)
         return {"status": "ok", "folioInstalled": False}
 
 

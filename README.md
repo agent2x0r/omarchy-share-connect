@@ -39,7 +39,7 @@ Once open, click the **Settings (`󰒓`)** icon in the top-right corner of the c
 1. **Set a global shortcut** (for example `SUPER + SHIFT + K`) — saved directly to `~/.config/hypr/bindings.lua` and immediately visible in `Super + K`.
 2. **Enable the Folio sidebar integration** with one toggle (press **`F5`** in Folio to see the new **Network** section).
 
-*(Prefer to configure manually? Add `o.bind("SUPER + SHIFT + K", "Share Connect", "omarchy-shell shell summon io.github.agent2x0r.share-connect")` to `~/.config/hypr/bindings.lua`, or copy `folio-plugin/network` to `~/.local/share/folio/plugins/network` with `0755` permissions on the folder and scripts.)*
+*(Prefer to configure manually? Add `o.bind("SUPER + SHIFT + K", "Share Connect", "omarchy-shell shell summon io.github.agent2x0r.share-connect")` to `~/.config/hypr/bindings.lua`, or copy `folio-plugin/share-connect` to `~/.local/share/folio/plugins/share-connect` with `0755` permissions on the folder and scripts.)*
 
 ## Managing & Clearing Saved Settings
 
@@ -69,7 +69,7 @@ Most of these ship with Omarchy by default:
 
 ```bash
 omarchy plugin remove io.github.agent2x0r.share-connect
-rm -rf ~/.local/share/folio/plugins/network
+rm -rf ~/.local/share/folio/plugins/share-connect
 ```
 
 To also remove saved server history and any Hyprland shortcut you added:
