@@ -18,7 +18,7 @@ Runs as a native Omarchy Shell overlay with a built-in global shortcut setting, 
 | **Auto-list shares & Select All** | Select any SMB server to list all its available shares automatically — no need to remember or manually type share names one by one. Check individual shares, double-click to open one immediately, or hit **Select All** to mount everything in parallel. |
 | **Multi-protocol** | Works with **SMB / Samba / NAS**, **SFTP / SSH**, **NFS**, **WebDAV**, and **FTP** — and opens mounted folders in whatever default file manager you use (`xdg-open`). |
 | **Fast `.local` NAS mounting** | Resolves IPv4 first so IPv4-only NAS devices (like Synology and TrueNAS) connect in fractions of a second instead of stalling on 5-second-per-share IPv6 mDNS lookups. |
-| **Keyring credentials, no root** | Masked inline sign-in inside the same card with a **Remember password** toggle backed by GNOME Keyring. Passwords are never written to config files or command-line arguments, and **no `sudo` or `pkexec` is required** (everything mounts in user space via GVfs). |
+| **Keyring credentials, no root** | Masked inline sign-in inside the same card with a **Remember password** toggle backed by GNOME Keyring. Passwords are never written to config files or command-line arguments, and **no root privileges are required** (everything mounts in user space via GVfs). |
 | **In-app cleanup & management** | Unmount single shares or an entire server, forget individual recent servers, or clear recent history, saved shares, and saved SMB keyring passwords right from the Settings (`󰒓`) view. |
 
 ## Installation
