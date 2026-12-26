@@ -1,0 +1,6 @@
+{
+  "folio": 1,
+  "requires": ["jq", "omarchy-shell"],
+  "poll": { "command": ["./poll"], "every": 5 },
+  "section": { "title": "Network", "rows": "all" }
+}

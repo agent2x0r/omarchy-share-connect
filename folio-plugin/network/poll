@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+
+plugins_root="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
+helper=""
+shopt -s nullglob
+for d in "$plugins_root"/*.share-connect "$plugins_root"/*.network-shares "$plugins_root"/*.connect-server; do
+  if [[ -f "$d/helper.py" ]]; then
+    helper="$d/helper.py"
+    break
+  fi
+done
+shopt -u nullglob
+
+if [[ -z $helper ]]; then
+  printf '{"items":[]}\n'
+  exit 0
+fi
+
+exec /usr/bin/python3 "$helper" folio-poll

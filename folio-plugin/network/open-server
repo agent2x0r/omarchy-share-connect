@@ -1,0 +1,78 @@
+#!/bin/bash
+set -euo pipefail
+
+host="${1:-}"
+if [[ -z $host ]]; then
+  jq -nc '{ error: "Missing server address." }'
+  exit 1
+fi
+
+plugins_root="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
+plugin_dir=""
+plugin_id=""
+shopt -s nullglob
+for d in "$plugins_root"/*.share-connect "$plugins_root"/*.network-shares "$plugins_root"/*.connect-server; do
+  if [[ -f "$d/manifest.json" && -f "$d/helper.py" ]]; then
+    plugin_dir="$d"
+    plugin_id=$(jq -r '.id // empty' "$d/manifest.json" 2>/dev/null || true)
+    [[ -z $plugin_id ]] && plugin_id=$(basename "$d")
+    break
+  fi
+done
+shopt -u nullglob
+
+if [[ -z $plugin_dir ]]; then
+  jq -nc '{ error: "Share Connect shell plugin is not installed." }'
+  exit 1
+fi
+
+helper="$plugin_dir/helper.py"
+
+# 1) Try mounting all saved shares for this server silently using GNOME Keyring
+res=$(jq -nc --arg host "$host" '{ host: $host }' | /usr/bin/python3 "$helper" mount-server 2>/dev/null || true)
+status=$(jq -r '.status // "error"' <<<"$res" 2>/dev/null || echo "error")
+
+if [[ $status == "ok" ]]; then
+  jq -c '{ path: (.path // ""), notice: (.notice // "") }' <<<"$res"
+  exit 0
+fi
+
+if [[ $status != "auth_required" ]]; then
+  err=$(jq -r '.error // "Could not connect to server."' <<<"$res" 2>/dev/null || echo "Could not connect to server.")
+  jq -nc --arg err "$err" '{ error: $err }'
+  exit 1
+fi
+
+# 2) Needs credentials: summon native Share Connect panel pre-targeted at this server
+runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+work_dir=$(mktemp -d "$runtime_dir/share-connect-ipc.XXXXXX")
+chmod 700 "$work_dir"
+result_file="$work_dir/result.json"
+done_file="$work_dir/done"
+trap 'rm -rf "$work_dir"' EXIT
+
+payload=$(jq -nc \
+  --arg server "$host" \
+  --arg resultFile "$result_file" \
+  --arg doneFile "$done_file" \
+  '{ server: $server, resultFile: $resultFile, doneFile: $doneFile }')
+
+shell_pid=$(pgrep -n -f 'quickshell.*omarchy|omarchy-shell' 2>/dev/null || true)
+
+if ! omarchy-shell shell summon "$plugin_id" "$payload" >/dev/null 2>&1; then
+  jq -nc '{ error: "Could not open Share Connect panel." }'
+  exit 1
+fi
+
+ticks=0
+while [[ ! -e $done_file ]]; do
+  sleep 0.05
+  ticks=$((ticks + 1))
+  if (( ticks % 20 == 0 )) && [[ -n $shell_pid ]] && ! kill -0 "$shell_pid" 2>/dev/null; then
+    exit 0
+  fi
+done
+
+if [[ -s $result_file ]]; then
+  cat "$result_file"
+fi

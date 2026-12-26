@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.agent2x0r.share-connect",
+  "name": "Share Connect",
+  "version": "1.0.0",
+  "author": "Nate Brown (agent2x0r)",
+  "description": "macOS Cmd+K style network share mounter for SMB, SFTP, NFS, and WebDAV with Avahi discovery, auto share listing, Select All parallel mounting, keyring auth, and optional Folio sidebar integration",
+  "kinds": [
+    "panel"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "panel": "Panel.qml"
+  }
+}
